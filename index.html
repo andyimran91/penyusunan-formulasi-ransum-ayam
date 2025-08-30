@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Penyusunan Ransum Ayam Petelur - Fase Produksi</title>
+  <style>
+    :root{--bg:#fff8fb;--accent:#ff7aa2;--muted:#666}
+    body{font-family:system-ui,Segoe UI,Roboto,Arial;margin:0;padding:20px;background:linear-gradient(180deg,var(--bg),#fff)}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;gap:12px;align-items:center}
+    .logo{width:56px;height:56px;border-radius:10px;background:linear-gradient(135deg,#ffd6e8,#ffb3cf);display:flex;align-items:center;justify-content:center;font-weight:700;color:#7a0b3a}
+    h1{margin:0;font-size:1.25rem}
+    .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(0,0,0,0.06);margin-top:16px}
+    form{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+    label{font-size:0.9rem;color:var(--muted);display:block}
+    input[type=text], input[type=number], select{padding:8px;border-radius:8px;border:1px solid #eee;min-width:140px}
+    button{background:var(--accent);color:white;padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+    .secondary{background:#f3f3f3;color:#333}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{padding:8px;border-bottom:1px solid #f0f0f0;text-align:left}
+    .small{font-size:0.9rem;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:16px}
+    @media(max-width:980px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">RP</div>
+      <div>
+        <h1>Penyusunan Ransum Ayam Petelur — Fase Produksi</h1>
+        <div class="small">Masukkan bahan pakan (protein %, energi kcal/kg, harga Rp/kg). Aplikasi akan mencari komposisi proporsi (%) yang mendekati target nutrisi.</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card" aria-label="Bahan dan Pengaturan">
+        <h2 style="margin-top:0">Daftar Bahan</h2>
+        <form id="ingredientForm" onsubmit="return false;">
+          <label>Bahan<br><input type="text" id="ingName" placeholder="Contoh: Jagung" required /></label>
+          <label>Protein (%)<br><input type="number" id="ingProtein" min="0" step="0.1" value="8" required /></label>
+          <label>Energi (kcal/kg)<br><input type="number" id="ingEnergy" min="0" step="1" value="3300" required /></label>
+          <label>Harga (Rp/kg)<br><input type="number" id="ingCost" min="0" step="1" value="4000" required /></label>
+          <div style="display:flex;gap:8px">
+            <button id="addIng">Tambah Bahan</button>
+            <button id="clearIng" type="button" class="secondary">Bersihkan</button>
+          </div>
+        </form>
+
+        <div id="ingredientsWrap"></div>
+
+        <hr style="margin:12px 0" />
+        <h3>Target Ransum</h3>
+        <label>Target Protein (%)<br><input type="number" id="targetProtein" min="0" step="0.1" value="16" /></label>
+        <label>Target Energi (kcal/kg)<br><input type="number" id="targetEnergy" min="0" step="1" value="2800" /></label>
+        <label class="small">Metode optimasi: Projected gradient descent (heuristik) mencari proporsi (%) tiap bahan yang memenuhi jumlah 100% dan non-negatif, meminimalkan deviasi nutrisi. Hasil bukan solusi LP eksak tapi berguna untuk materi pembelajaran.</label>
+
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button id="compute">Hitung Komposisi</button>
+          <button id="resetAll" class="secondary" type="button">Reset Semua Bahan</button>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Hasil">
+        <h2 style="margin-top:0">Hasil Komposisi & Ringkasan</h2>
+        <div id="resultWrap" class="small">Belum ada perhitungan.</div>
+        <div id="compositionTable"></div>
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button id="exportCsv" class="secondary">Ekspor CSV</button>
+          <button id="saveRecipe" class="secondary">Simpan Ransum ke Local</button>
+          <button id="loadRecipe" class="secondary">Muat Ransum Terakhir</button>
+        </div>
+      </section>
+    </div>
+
+    <footer style="margin-top:12px;text-align:center;color:var(--muted)">Catatan: untuk tujuan pengajaran — verifikasi hasil praktis dengan ahli nutrisi / formulasi pakan sebelum diaplikasikan.</footer>
+  </div>
+
+  <script>
+    // Simple ration formulation tool using projected gradient descent
+    const ING_KEY = 'rp_bahan_v1';
+    const RECIPE_KEY = 'rp_resep_v1';
+
+    // DOM
+    const ingForm = document.getElementById('ingredientForm');
+    const ingName = document.getElementById('ingName');
+    const ingProtein = document.getElementById('ingProtein');
+    const ingEnergy = document.getElementById('ingEnergy');
+    const ingCost = document.getElementById('ingCost');
+    const addIngBtn = document.getElementById('addIng');
+    const clearIngBtn = document.getElementById('clearIng');
+    const ingredientsWrap = document.getElementById('ingredientsWrap');
+    const targetProteinInput = document.getElementById('targetProtein');
+    const targetEnergyInput = document.getElementById('targetEnergy');
+    const computeBtn = document.getElementById('compute');
+    const resetAll = document.getElementById('resetAll');
+    const resultWrap = document.getElementById('resultWrap');
+    const compositionTable = document.getElementById('compositionTable');
+    const exportCsvBtn = document.getElementById('exportCsv');
+    const saveRecipeBtn = document.getElementById('saveRecipe');
+    const loadRecipeBtn = document.getElementById('loadRecipe');
+
+    // Data
+    function readIngredients(){ try{ return JSON.parse(localStorage.getItem(ING_KEY) || '[]'); }catch(e){ return []; } }
+    function writeIngredients(arr){ localStorage.setItem(ING_KEY, JSON.stringify(arr)); }
+
+    function renderIngredients(){
+      const arr = readIngredients();
+      if(!arr.length) { ingredientsWrap.innerHTML = '<p class="small">Belum ada bahan.</p>'; return; }
+      let html = `<table><thead><tr><th>Bahan</th><th>Protein %</th><th>Energi (kcal/kg)</th><th>Harga Rp/kg</th><th>Aksi</th></tr></thead><tbody>`;
+      arr.forEach((it,i)=>{
+        html += `<tr><td>${it.name}</td><td>${it.protein}</td><td>${it.energy}</td><td>${it.cost}</td><td><button data-i="${i}" class="delIng secondary">Hapus</button></td></tr>`;
+      });
+      html += '</tbody></table>';
+      ingredientsWrap.innerHTML = html;
+      document.querySelectorAll('.delIng').forEach(b=> b.addEventListener('click', e=>{
+        const i = parseInt(e.currentTarget.dataset.i); let a = readIngredients(); a.splice(i,1); writeIngredients(a); renderIngredients();
+      }));
+    }
+
+    addIngBtn.addEventListener('click', ()=>{
+      const name = ingName.value.trim(); if(!name) return alert('Masukkan nama bahan');
+      const protein = parseFloat(ingProtein.value) || 0;
+      const energy = parseFloat(ingEnergy.value) || 0;
+      const cost = parseFloat(ingCost.value) || 0;
+      const arr = readIngredients(); arr.push({name, protein, energy, cost}); writeIngredients(arr); renderIngredients(); ingName.value=''; ingProtein.value=8; ingEnergy.value=3300; ingCost.value=0;
+    });
+    clearIngBtn.addEventListener('click', ()=>{ ingName.value=''; ingProtein.value=8; ingEnergy.value=3300; ingCost.value=0; });
+    resetAll.addEventListener('click', ()=>{ if(confirm('Hapus semua bahan?')){ localStorage.removeItem(ING_KEY); renderIngredients(); compositionTable.innerHTML=''; resultWrap.innerHTML='Belum ada perhitungan.'; } });
+
+    // optimization: projected gradient descent
+    // variables: proportions p_i >=0, sum p_i = 1 (we'll express in fraction, later convert to %)
+    // objective: weighted squared error = wp*(sum p_i*protein_i - targetP)^2 + we*(sum p_i*energy_i - targetE)^2
+    // gradient descent on p, then projection to simplex (nonneg & sum 1)
+
+    function projectSimplex(v){ // projects vector v to simplex sum=1, v>=0 (algorithm by Duchi et al.)
+      const n = v.length; const u = v.slice().sort((a,b)=>b-a);
+      let cssv = 0; let rho = -1; for(let i=0;i<n;i++){ cssv += u[i]; const t = (cssv - 1)/(i+1); if(u[i] - t > 0) rho = i; }
+      if(rho===-1){ // fallback: make uniform
+        return Array(n).fill(1/n);
+      }
+      cssv = 0; for(let i=0;i<=rho;i++) cssv += u[i]; const theta = (cssv -1)/(rho+1);
+      return v.map(x => Math.max(0, x - theta));
+    }
+
+    function optimizeProportions(ings, targetP, targetE, options={}){
+      const n = ings.length; if(n===0) return null;
+      // build arrays
+      const prot = ings.map(x=> x.protein);
+      const ene = ings.map(x=> x.energy);
+      // init p uniform
+      let p = Array(n).fill(1/n);
+      const wp = options.wp || 1.0; const we = options.we || 1.0;
+      const lr = options.lr || 0.2; const maxIter = options.maxIter || 2000; const tol = options.tol || 1e-6;
+      let prevLoss = Infinity;
+      for(let it=0; it<maxIter; it++){
+        // current sums
+        let sumP = 0; let sumE = 0; for(let i=0;i<n;i++){ sumP += p[i]*prot[i]; sumE += p[i]*ene[i]; }
+        const errP = sumP - targetP; const errE = sumE - targetE;
+        const loss = wp*errP*errP + we*errE*errE;
+        if(Math.abs(prevLoss - loss) < tol) break;
+        prevLoss = loss;
+        // gradient wrt p_i: 2*wp*errP*prot[i] + 2*we*errE*ene[i]
+        const grad = new Array(n);
+        for(let i=0;i<n;i++) grad[i] = 2*(wp*errP*prot[i] + we*errE*ene[i]);
+        // gradient step
+        let v = p.map((pi,i)=> pi - lr*grad[i]);
+        // project to simplex
+        p = projectSimplex(v);
+      }
+      // compute final metrics
+      let finalP=0, finalE=0, cost=0; for(let i=0;i<n;i++){ finalP += p[i]*prot[i]; finalE += p[i]*ene[i]; cost += p[i]*ings[i].cost; }
+      return {p, finalP, finalE, cost};
+    }
+
+    computeBtn.addEventListener('click', ()=>{
+      const ings = readIngredients(); if(ings.length < 2) return alert('Tambahkan minimal 2 bahan untuk menyusun ransum yang bermakna.');
+      const tP = parseFloat(targetProteinInput.value) || 0;
+      const tE = parseFloat(targetEnergyInput.value) || 0;
+      // run optimizer with a couple of weightings and pick best that minimize combined relative error
+      const tries = [ {wp:1,we:1},{wp:5,we:1},{wp:1,we:5},{wp:10,we:1},{wp:1,we:10} ];
+      let best = null; let bestScore = Infinity;
+      for(const opt of tries){ const res = optimizeProportions(ings, tP, tE, {wp:opt.wp,we:opt.we,lr:0.2,maxIter:1500}); if(!res) continue;
+        const relP = Math.abs((res.finalP - tP) / (tP || 1)); const relE = Math.abs((res.finalE - tE) / (tE || 1)); const score = relP + relE; if(score < bestScore){ bestScore = score; best = {res,opt}; } }
+      if(!best) return alert('Gagal menghitung komposisi.');
+      // show result
+      const {res} = best; const pPerc = res.p.map(v=> Math.round(v*10000)/100);
+      let html = `<p class="small">Target: protein <strong>${tP}%</strong>, energi <strong>${tE} kcal/kg</strong>.</p>`;
+      html += `<p class="small">Hasil estimasi: protein <strong>${(Math.round(res.finalP*100)/100).toFixed(2)}%</strong>, energi <strong>${(Math.round(res.finalE*100)/100).toFixed(0)}</strong> kcal/kg. Perkiraan harga ransum: <strong>Rp ${Math.round(res.cost).toLocaleString()}</strong> per kg (berdasarkan harga bahan).</p>`;
+      resultWrap.innerHTML = html;
+
+      // composition table
+      let table = `<table><thead><tr><th>Bahan</th><th>Proporsi (%)</th><th>Protein (%)</th><th>Energi (kcal/kg)</th><th>Harga Rp/kg</th><th>Kontribusi Protein</th></tr></thead><tbody>`;
+      for(let i=0;i<ings.length;i++){
+        const contrib = (res.p[i]*ings[i].protein).toFixed(2);
+        table += `<tr><td>${ings[i].name}</td><td>${pPerc[i].toFixed(2)}</td><td>${ings[i].protein}</td><td>${ings[i].energy}</td><td>${ings[i].cost}</td><td>${contrib}</td></tr>`;
+      }
+      table += '</tbody></table>';
+      compositionTable.innerHTML = table;
+
+      // save last recipe in session (not automatically to local storage unless user saves)
+      window.lastRecipe = {ings, proportions: res.p, finalP: res.finalP, finalE: res.finalE, cost: res.cost, target:{protein:tP,energy:tE}};
+    });
+
+    exportCsvBtn.addEventListener('click', ()=>{
+      if(!window.lastRecipe) return alert('Belum ada resep yang dihitung.');
+      const r = window.lastRecipe; const header = ['name,prop_pct,protein,energy,cost,contribProtein'];
+      const rows = r.ings.map((it,i)=> `${it.name},${(r.proportions[i]*100).toFixed(2)},${it.protein},${it.energy},${it.cost},${(r.proportions[i]*it.protein).toFixed(2)}`);
+      const csv = header.concat(rows).join('\n'); const blob = new Blob([csv], {type:'text/csv'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download = 'resep_ransum.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    saveRecipeBtn.addEventListener('click', ()=>{
+      if(!window.lastRecipe) return alert('Belum ada resep untuk disimpan.');
+      localStorage.setItem(RECIPE_KEY, JSON.stringify(window.lastRecipe)); alert('Resep disimpan ke localStorage.');
+    });
+    loadRecipeBtn.addEventListener('click', ()=>{
+      const txt = localStorage.getItem(RECIPE_KEY); if(!txt) return alert('Tidak ada resep tersimpan.');
+      const r = JSON.parse(txt); // load into UI
+      // overwrite ingredients with saved ones
+      writeIngredients(r.ings); renderIngredients(); // display result
+      window.lastRecipe = r; // render composition table
+      let html = `<p class="small">(Resep dimuat) Target: protein <strong>${r.target.protein}%</strong>, energi <strong>${r.target.energy} kcal/kg</strong>.</p>`;
+      html += `<p class="small">Hasil: protein <strong>${(Math.round(r.finalP*100)/100).toFixed(2)}%</strong>, energi <strong>${Math.round(r.finalE).toFixed(0)}</strong> kcal/kg. Harga ~ Rp ${Math.round(r.cost).toLocaleString()} / kg.</p>`;
+      resultWrap.innerHTML = html;
+      let table = `<table><thead><tr><th>Bahan</th><th>Proporsi (%)</th><th>Protein (%)</th><th>Energi (kcal/kg)</th><th>Harga Rp/kg</th></tr></thead><tbody>`;
+      for(let i=0;i<r.ings.length;i++){ table += `<tr><td>${r.ings[i].name}</td><td>${(r.proportions[i]*100).toFixed(2)}</td><td>${r.ings[i].protein}</td><td>${r.ings[i].energy}</td><td>${r.ings[i].cost}</td></tr>`; }
+      table += '</tbody></table>'; compositionTable.innerHTML = table;
+    });
+
+    // initial demo sample
+    (function seed(){
+      if(!readIngredients().length){ const sample = [
+        {name:'Jagung', protein:8.5, energy:3350, cost:4000},
+        {name:'Keong/Konsentrat', protein:20, energy:2700, cost:6000},
+        {name:'Dedak Halus', protein:11, energy:2200, cost:2500},
+        {name:'Konsentrat Protein (PKC)', protein:45, energy:2600, cost:9000}
+      ]; writeIngredients(sample); }
+      renderIngredients();
+    })();
+
+  </script>
+</body>
+</html>
